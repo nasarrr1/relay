@@ -21,8 +21,8 @@ pub fn handle_client(mut stream: TcpStream) -> Result<()> {
 
         // handle request
         request_buffer.extend_from_slice(&buffer[..bytes_read]);
+        parse_request(&request_buffer);
     }
-    parse_request(&request_buffer);
 
     Ok(())
 }
