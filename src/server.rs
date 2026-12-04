@@ -1,10 +1,14 @@
-use std::io::{Read, Result, Write};
+use std::io::{Read, Result};
 use std::net::{TcpListener, TcpStream};
+
+// use crate::request;
+use crate::parser::parse_request;
 
 // handle client
 pub fn handle_client(mut stream: TcpStream) -> Result<()> {
     // buffer to read data from client
     let mut buffer = [0; 1024];
+    let mut request_buffer: Vec<u8> = Vec::new();
 
     // read loop
     loop {
@@ -16,12 +20,10 @@ pub fn handle_client(mut stream: TcpStream) -> Result<()> {
         }
 
         // handle request
-        let request = String::from_utf8_lossy(&buffer[..bytes_read]);
-        println!("Recevied Request: {}", request);
-        let res = "Hello, Client!".as_bytes();
-
-        stream.write_all(res)?
+        request_buffer.extend_from_slice(&buffer[..bytes_read]);
     }
+    parse_request(&request_buffer);
+
     Ok(())
 }
 
