@@ -1,53 +1,11 @@
-use std::io::{Read, Result, Write};
-use std::net::{TcpListener, TcpStream};
+use crate::server::start_server;
+use std::io::Result;
 
-// handle client
-fn handle_client(mut stream: TcpStream) -> Result<()> {
-    // buffer to read data from client
-    let mut buffer = [0; 1024];
-
-    // read loop
-    loop {
-        let bytes_read = stream.read(&mut buffer)?;
-
-        if bytes_read == 0 {
-            break;
-        }
-        // if disconnected break out the read loop
-
-        // handle request
-        let request = String::from_utf8_lossy(&buffer[..bytes_read]);
-        println!("Recevied Request: {}", request);
-        let res = "Hello, Client!".as_bytes();
-
-        stream.write_all(res)?
-    }
-    Ok(())
-}
+pub mod parser;
+pub mod request;
+pub mod server;
 
 // Entry point
 fn main() -> Result<()> {
-    // bind the listener to an IP/port and panics if failed
-    let listener = TcpListener::bind("127.0.0.1:8080")?;
-
-    // iterate over the incoming streams and checks if the connection isn't faulty,
-    // and passes the TcpStream to the handle client function
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let handle = handle_client(stream);
-                match handle {
-                    Ok(()) => {}
-                    Err(e) => {
-                        println!("Falied to Handle Client Connection: {}", e)
-                    }
-                }
-            }
-
-            Err(e) => {
-                eprintln!("Connection Failed: {}", e);
-            }
-        }
-    }
-    Ok(())
+    start_server()
 }
