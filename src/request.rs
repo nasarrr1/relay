@@ -1,8 +1,10 @@
+#[derive(Debug, PartialEq)]
 pub enum HttpVersion {
     Http10,
     Http11,
 }
 
+#[derive(Debug, PartialEq)]
 pub enum Method {
     Get,
     Post,
