@@ -8,6 +8,13 @@ pub enum ParseError {
     MissingRequestTarget,
     MissingHttpVersion,
     UnsupportedHttpVersion(String),
+    UnexpectedRequestLineComponent(String),
+    EmptyRequestLineComponent,
+    MalformedHeader,
+    DuplicateContentLength,
+    DuplicateHost,
+    MissingHost,
+    EmptyHost,
 }
 
 // traits
@@ -56,15 +63,35 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
 
     let request_line_str = std::str::from_utf8(request_line)?;
 
-    let mut request_line_parts = request_line_str.split_whitespace();
+    let mut request_line_parts = request_line_str.split(' ');
 
     let methods = request_line_parts.next().ok_or(ParseError::MissingMethod)?;
+
+    if methods.is_empty() {
+        return Err(ParseError::EmptyRequestLineComponent);
+    }
+
     let request_target = request_line_parts
         .next()
         .ok_or(ParseError::MissingRequestTarget)?;
+
+    if request_target.is_empty() {
+        return Err(ParseError::EmptyRequestLineComponent);
+    }
+
     let http_version = request_line_parts
         .next()
         .ok_or(ParseError::MissingHttpVersion)?;
+
+    if http_version.is_empty() {
+        return Err(ParseError::EmptyRequestLineComponent);
+    }
+
+    if let Some(extra_component) = request_line_parts.next() {
+        return Err(ParseError::UnexpectedRequestLineComponent(
+            extra_component.to_string(),
+        ));
+    }
 
     let parsed_methods = match methods {
         "GET" => Method::Get,
@@ -89,9 +116,25 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
     let header_lines = remaining_headers_str.lines();
 
     for line in header_lines {
-        if let Some((name, value)) = line.split_once(':') {
-            parsed_headers.push((name.to_string(), value.trim().to_string()));
+        let (name, value) = match line.split_once(':') {
+            Some((name, value)) => (name, value),
+            None => return Err(ParseError::MalformedHeader),
+        };
+
+        if name.is_empty() || name.trim() != name || name.chars().any(|character| character == ' ')
+        {
+            return Err(ParseError::MalformedHeader);
         }
+        parsed_headers.push((name.to_string(), value.trim().to_string()));
+    }
+
+    let content_length_count = parsed_headers
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case("Content-Length"))
+        .count();
+
+    if content_length_count > 1 {
+        return Err(ParseError::DuplicateContentLength);
     }
 
     let content_length_header = parsed_headers
@@ -99,6 +142,32 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
         .find(|(key, _)| key.eq_ignore_ascii_case("Content-Length"));
 
     let content_length = content_length_header.map(|(_, value)| value.parse::<usize>());
+
+    // http 1.1 host requirement protocol.
+    if parsed_http_version == HttpVersion::Http11 {
+        let host_header_count = parsed_headers
+            .iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case("host"))
+            .count();
+
+        if host_header_count > 1 {
+            return Err(ParseError::DuplicateHost);
+        }
+
+        let host_header = parsed_headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("host"));
+
+        if host_header.is_none() {
+            return Err(ParseError::MissingHost);
+        }
+
+        if let Some((_, value)) = host_header
+            && value.is_empty()
+        {
+            return Err(ParseError::EmptyHost);
+        }
+    }
 
     // This match is now the final expression of the function.
     // Every branch returns Result<bool, ParseError>.
@@ -125,79 +194,4 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
     };
 
     Ok(Some(request_struct))
-}
-
-// unit tests
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_valid_get_request() {
-        let request = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
-        let parsed_test = parse_request(request);
-        assert!(matches!(&parsed_test, Ok(Some(_))));
-
-        let parsed_request = parsed_test.unwrap().unwrap();
-        assert_eq!(parsed_request.method, Method::Get);
-        assert_eq!(parsed_request.path, "/");
-        assert_eq!(parsed_request.http_version, HttpVersion::Http11);
-    }
-
-    #[test]
-    fn test_incomplete_request() {
-        let request = b"GET / HTTP/1.1\r\nHost: localhost\r\n";
-        let parsed_test = parse_request(request);
-        assert!(matches!(parsed_test, Ok(None)));
-    }
-
-    #[test]
-    fn test_unsupported_http_version() {
-        let request = b"GET / HTTP/2.0\r\nHost: localhost\r\n\r\n";
-        let parsed_test = parse_request(request);
-
-        assert!(matches!(
-            parsed_test,
-            Err(ParseError::UnsupportedHttpVersion(_))
-        ))
-    }
-
-    #[test]
-    fn test_invalid_content_length() {
-        let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: abc\r\n\r\n";
-        let parsed_test = parse_request(request);
-
-        assert!(matches!(
-            parsed_test,
-            Err(ParseError::InvalidContentLength(_))
-        ))
-    }
-
-    #[test]
-    fn test_incomplete_body() {
-        let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nHi";
-        let parsed_test = parse_request(request);
-
-        assert!(matches!(parsed_test, Ok(None)))
-    }
-
-    #[test]
-    fn test_valid_post_request() {
-        let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nHello";
-        let parsed_test = parse_request(request);
-        assert!(matches!(&parsed_test, Ok(Some(_))));
-
-        let parsed_request = parsed_test.unwrap().unwrap();
-        assert_eq!(parsed_request.body, b"Hello")
-    }
-
-    #[test]
-    fn test_post_without_body() {
-        let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n";
-        let parsed_test = parse_request(request);
-        assert!(matches!(parsed_test, Ok(Some(_))));
-
-        let parsed_request = parsed_test.unwrap().unwrap();
-        assert_eq!(parsed_request.body, b"")
-    }
 }

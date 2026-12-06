@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "Relay"
+name = "relay"
 version = "0.1.0"
