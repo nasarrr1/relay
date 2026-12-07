@@ -1,5 +1,5 @@
 use crate::parser::parse_request;
-use crate::response::Response;
+use crate::router::route;
 use std::io::{Read, Result, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -22,15 +22,11 @@ pub fn handle_client(mut stream: TcpStream) -> Result<()> {
         request_buffer.extend_from_slice(&buffer[..bytes_read]);
         match parse_request(&request_buffer) {
             Ok(None) => continue,
-            Ok(Some(_request)) => {
-                let response = Response {
-                    status_code: 200,
-                    headers: vec![],
-                    body: b"Hello from relay".to_vec(),
-                };
-
+            Ok(Some(request)) => {
+                let response = route(request);
                 let serialized_response = response.serialize();
                 stream.write_all(&serialized_response)?;
+                break;
             }
             Err(err) => {
                 eprintln!("Failed to parse this request: {:?}", err);
