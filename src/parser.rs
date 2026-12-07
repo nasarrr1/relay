@@ -15,6 +15,7 @@ pub enum ParseError {
     DuplicateHost,
     MissingHost,
     EmptyHost,
+    TransferEncodingUnsupported,
 }
 
 // traits
@@ -121,7 +122,12 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
             None => return Err(ParseError::MalformedHeader),
         };
 
-        if name.is_empty() || name.trim() != name || name.chars().any(|character| character == ' ')
+        // header name validation
+        if name.is_empty()
+            || name.trim() != name
+            || !name.chars().all(|character| {
+                character.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(character)
+            })
         {
             return Err(ParseError::MalformedHeader);
         }
@@ -142,6 +148,14 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
         .find(|(key, _)| key.eq_ignore_ascii_case("Content-Length"));
 
     let content_length = content_length_header.map(|(_, value)| value.parse::<usize>());
+
+    let transfer_encoding = parsed_headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("transfer-encoding"));
+
+    if transfer_encoding.is_some() {
+        return Err(ParseError::TransferEncodingUnsupported);
+    }
 
     // http 1.1 host requirement protocol.
     if parsed_http_version == HttpVersion::Http11 {
@@ -171,26 +185,28 @@ pub fn parse_request(request_buffer: &[u8]) -> Result<Option<Request>, ParseErro
 
     // This match is now the final expression of the function.
     // Every branch returns Result<bool, ParseError>.
-    match content_length {
+
+    let parsed_body = match content_length {
         Some(Ok(length)) => {
             if body.len() < length {
                 return Ok(None);
             }
+            &body[..length]
         }
 
         Some(Err(error)) => {
             return Err(ParseError::InvalidContentLength(error));
         }
 
-        None => {}
-    }
+        None => &[],
+    };
 
     let request_struct = Request {
         method: parsed_methods,
         path: request_target.to_string(),
         http_version: parsed_http_version,
         headers: parsed_headers,
-        body: body.to_vec(),
+        body: parsed_body.to_vec(),
     };
 
     Ok(Some(request_struct))

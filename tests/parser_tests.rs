@@ -191,3 +191,70 @@ fn test_http10_without_host() {
 
     assert!(matches!(parsed_test, Ok(Some(_))));
 }
+
+#[test]
+fn test_invalid_header_name_character() {
+    let request = b"GET / HTTP/1.1\r\nHost: localhost\r\nBad@Header: value\r\n\r\n";
+    let parsed_test = parse_request(request);
+
+    assert!(matches!(parsed_test, Err(ParseError::MalformedHeader)));
+}
+
+#[test]
+fn test_valid_header_name_special_characters() {
+    let request = b"GET / HTTP/1.1\r\nHost: localhost\r\nX-Test_1: value\r\n\r\n";
+    let parsed_test = parse_request(request);
+
+    assert!(matches!(parsed_test, Ok(Some(_))));
+}
+
+#[test]
+fn test_body_does_not_exceed_content_length() {
+    let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nHelloEXTRA";
+
+    let parsed = parse_request(request).unwrap().unwrap();
+
+    assert_eq!(parsed.body, b"Hello");
+}
+
+#[test]
+fn test_request_without_content_length_has_empty_body() {
+    let request = b"POST / HTTP/1.1\r\nHost: localhost\r\n\r\nEXTRA_DATA";
+
+    let parsed = parse_request(request).unwrap().unwrap();
+
+    assert!(parsed.body.is_empty());
+}
+
+#[test]
+fn test_zero_content_length() {
+    let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n";
+
+    let parsed = parse_request(request).unwrap().unwrap();
+
+    assert!(parsed.body.is_empty());
+}
+
+#[test]
+fn test_reject_content_length_with_transfer_encoding() {
+    let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\nHello";
+
+    let result = parse_request(request);
+
+    assert!(matches!(
+        result,
+        Err(ParseError::TransferEncodingUnsupported)
+    ));
+}
+
+#[test]
+fn test_transfer_encoding_without_content_length() {
+    let request = b"POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+    let result = parse_request(request);
+
+    assert!(matches!(
+        result,
+        Err(ParseError::TransferEncodingUnsupported)
+    ));
+}
