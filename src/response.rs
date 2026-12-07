@@ -2,6 +2,7 @@ pub struct Response {
     pub status_code: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub content_length: Option<usize>,
 }
 
 impl Response {
@@ -20,7 +21,9 @@ impl Response {
             }
             response.push_str(&format!("{key}: {value}\r\n"))
         }
-        response.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
+        let content_length = self.content_length.unwrap_or(self.body.len());
+
+        response.push_str(&format!("Content-Length: {content_length}\r\n"));
         response.push_str("\r\n");
 
         let mut response_bytes = response.into_bytes();
