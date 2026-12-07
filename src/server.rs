@@ -1,8 +1,7 @@
-use std::io::{Read, Result};
-use std::net::{TcpListener, TcpStream};
-
-// use crate::request;
 use crate::parser::parse_request;
+use crate::response::Response;
+use std::io::{Read, Result, Write};
+use std::net::{TcpListener, TcpStream};
 
 // handle client
 pub fn handle_client(mut stream: TcpStream) -> Result<()> {
@@ -21,7 +20,23 @@ pub fn handle_client(mut stream: TcpStream) -> Result<()> {
 
         // handle request
         request_buffer.extend_from_slice(&buffer[..bytes_read]);
-        let _ = parse_request(&request_buffer);
+        match parse_request(&request_buffer) {
+            Ok(None) => continue,
+            Ok(Some(_request)) => {
+                let response = Response {
+                    status_code: 200,
+                    headers: vec![],
+                    body: b"Hello from relay".to_vec(),
+                };
+
+                let serialized_response = response.serialize();
+                stream.write_all(&serialized_response)?;
+            }
+            Err(err) => {
+                eprintln!("Failed to parse this request: {:?}", err);
+                break;
+            }
+        }
     }
 
     Ok(())
@@ -40,7 +55,7 @@ pub fn start_server() -> Result<()> {
                 match handle {
                     Ok(()) => {}
                     Err(e) => {
-                        println!("Falied to Handle Client Connection: {}", e)
+                        eprintln!("Failed to Handle Client Connection: {}", e)
                     }
                 }
             }
