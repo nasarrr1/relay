@@ -26,7 +26,6 @@ pub fn handle_client(mut stream: TcpStream) -> Result<()> {
                 let response = route(request);
                 let serialized_response = response.serialize();
                 stream.write_all(&serialized_response)?;
-                break;
             }
             Err(err) => {
                 eprintln!("Failed to parse this request: {:?}", err);
@@ -47,17 +46,14 @@ pub fn start_server() -> Result<()> {
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
-                let handle = handle_client(stream);
-                match handle {
-                    Ok(()) => {}
-                    Err(e) => {
-                        eprintln!("Failed to Handle Client Connection: {}", e)
+                std::thread::spawn(move || {
+                    if let Err(error) = handle_client(stream) {
+                        eprintln!("Failed to handle client: {error}");
                     }
-                }
+                });
             }
-
-            Err(e) => {
-                eprintln!("Connection Failed: {}", e);
+            Err(error) => {
+                eprintln!("Failed to accept connection: {error}");
             }
         }
     }

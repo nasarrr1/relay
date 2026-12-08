@@ -13,6 +13,16 @@ fn create_request(method: Method, path: &str) -> Request {
     }
 }
 
+fn create_request_with_body(method: Method, path: &str, body: &[u8]) -> Request {
+    Request {
+        method,
+        path: path.to_string(),
+        http_version: HttpVersion::Http11,
+        headers: vec![],
+        body: body.to_vec(),
+    }
+}
+
 #[test]
 fn test_get_root_returns_200() {
     let request = create_request(Method::Get, "/");
@@ -20,7 +30,8 @@ fn test_get_root_returns_200() {
     let response = route(request);
 
     assert_eq!(response.status_code, 200);
-    assert_eq!(response.body, b"Hello from relay");
+    let expected = std::fs::read("public/index.html").unwrap();
+    assert_eq!(response.body, expected);
 }
 
 #[test]
@@ -100,4 +111,38 @@ fn test_unknown_method_on_unknown_path_returns_404() {
     let response = route(request);
 
     assert_eq!(response.status_code, 404);
+}
+
+#[test]
+fn test_post_submit_returns_201_with_body() {
+    let request = create_request_with_body(Method::Post, "/submit", b"Hello Relay");
+    let response = route(request);
+
+    assert_eq!(response.status_code, 201);
+    assert_eq!(response.body, b"Created");
+}
+
+#[test]
+fn test_post_submit_returns_400_with_empty_body() {
+    let request = create_request_with_body(Method::Post, "/submit", b"");
+    let response = route(request);
+
+    assert_eq!(response.status_code, 400);
+    assert_eq!(response.body, b"Bad Request");
+}
+
+#[test]
+fn test_get_submit_returns_405() {
+    let request = create_request_with_body(Method::Get, "/submit", b"");
+    let response = route(request);
+
+    assert_eq!(response.status_code, 405);
+    assert_eq!(response.body, b"Method Not Allowed");
+
+    assert!(
+        response
+            .headers
+            .iter()
+            .any(|(key, value)| { key.eq_ignore_ascii_case("allow") && value == "POST" })
+    );
 }
