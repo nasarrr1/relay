@@ -22,7 +22,7 @@ Relay is a learning project focused on understanding HTTP fundamentals, TCP netw
 Clone the repository:
 
 ```bash
-git clone <https://github.com/nasarrr1/relay.git>
+git clone https://github.com/nasarrr1/relay.git
 cd relay
 ```
 
